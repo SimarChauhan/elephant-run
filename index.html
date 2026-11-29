@@ -36,6 +36,7 @@
 
         <div class="stats">
           <span class="mono stat-item">SCORE <strong id="scoreVal">000</strong></span>
+          <button id="exitEndlessBtn" class="icon-btn hidden" type="button">EXIT</button>
           <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound">
             SFX ON
           </button>
@@ -59,7 +60,10 @@
           <div class="panel panel-compact">
             <h2>Ouch.</h2>
             <p class="sub" id="crashSub">Almost there.</p>
-            <button id="retryBtn" class="btn btn-dark" type="button">Try again</button>
+            <div class="ask-actions">
+              <button id="retryBtn" class="btn btn-dark" type="button">Try again</button>
+              <button id="backBtn" class="btn btn-outline hidden" type="button">Back</button>
+            </div>
           </div>
         </section>
 

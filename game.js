@@ -17,6 +17,8 @@
 
   const startBtn = document.getElementById("startBtn");
   const retryBtn = document.getElementById("retryBtn");
+  const backBtn = document.getElementById("backBtn");
+  const exitEndlessBtn = document.getElementById("exitEndlessBtn");
   const yesBtn = document.getElementById("yesBtn");
   const noBtn = document.getElementById("noBtn");
   const endlessBtn = document.getElementById("endlessBtn");
@@ -364,9 +366,34 @@
 
     hideOverlays();
     resetNoButton();
+    exitEndlessBtn.classList.toggle("hidden", !endless);
+    backBtn.classList.toggle("hidden", !endless);
     bottomHint.textContent = endless
       ? "RUNNING TOGETHER · TAP OR SPACE TO JUMP"
       : "TAP ANYWHERE OR PRESS SPACE TO JUMP";
+  }
+
+  function returnToStart() {
+    endless = false;
+    state = "ready";
+    distance = 0;
+    score = 0;
+    obstacles = [];
+    coins = [];
+    particles = [];
+    floatTexts = [];
+    partner.visible = false;
+    player.y = 0;
+    player.vy = 0;
+    player.trunkLift = 0;
+    progressFill.style.width = "0%";
+    progressLabel.textContent = "0%";
+    scoreVal.textContent = "000";
+    exitEndlessBtn.classList.add("hidden");
+    backBtn.classList.add("hidden");
+    hideOverlays();
+    startOverlay.classList.remove("hidden");
+    bottomHint.textContent = "TAP ANYWHERE OR PRESS SPACE TO JUMP";
   }
 
   function triggerCrash() {
@@ -442,6 +469,8 @@
 
   startBtn.addEventListener("click", () => startRun(false));
   retryBtn.addEventListener("click", () => startRun(endless));
+  backBtn.addEventListener("click", returnToStart);
+  exitEndlessBtn.addEventListener("click", returnToStart);
   yesBtn.addEventListener("click", triggerYes);
   endlessBtn.addEventListener("click", () => startRun(true));
   replayBtn.addEventListener("click", () => startRun(false));

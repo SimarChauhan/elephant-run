@@ -147,8 +147,9 @@ body {
   animation: fadeIn 0.22s ease;
 }
 
-.overlay.hidden {
-  display: none;
+.overlay.hidden,
+.hidden {
+  display: none !important;
 }
 
 .panel {
