@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Elephant Run</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="progress-wrap" aria-label="Progress to finish">
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <span id="progressLabel" class="mono">0%</span>
+        </div>
+
+        <div class="stats">
+          <span class="mono stat-item">SCORE <strong id="scoreVal">000</strong></span>
+          <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound">
+            SFX ON
+          </button>
+        </div>
+      </header>
+
+      <div class="stage-wrap">
+        <canvas id="gameCanvas" aria-label="Elephant Runner Game"></canvas>
+
+        <!-- Start Screen -->
+        <section id="startOverlay" class="overlay">
+          <div class="panel">
+            <h1>Reach the finish line.</h1>
+            <p class="sub">Tap or press <kbd>Space</kbd> to jump. Double-tap for a double jump.</p>
+            <button id="startBtn" class="btn btn-dark" type="button">Start</button>
+          </div>
+        </section>
+
+        <!-- Crash / Retry Banner -->
+        <section id="crashOverlay" class="overlay hidden">
+          <div class="panel panel-compact">
+            <h2>Ouch.</h2>
+            <p class="sub" id="crashSub">Almost there.</p>
+            <button id="retryBtn" class="btn btn-dark" type="button">Try again</button>
+          </div>
+        </section>
+
+        <!-- Finish / The Question -->
+        <section id="askOverlay" class="overlay hidden">
+          <div class="panel panel-ask">
+            <p class="eyebrow mono">YOU MADE IT</p>
+            <h1>Will you be my girlfriend?</h1>
+            <div class="ask-actions">
+              <button id="yesBtn" class="btn btn-accent" type="button">Yes</button>
+              <button id="noBtn" class="btn btn-outline" type="button">No</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Yes Screen -->
+        <section id="yesOverlay" class="overlay hidden">
+          <div class="panel panel-compact">
+            <p class="eyebrow mono">LOCKED IN</p>
+            <h1>Good choice.</h1>
+            <p class="sub" id="finalStats"></p>
+            <div class="ask-actions">
+              <button id="endlessBtn" class="btn btn-dark" type="button">Endless mode</button>
+              <button id="replayBtn" class="btn btn-outline" type="button">Replay</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="hint mono" id="bottomHint">
+        TAP ANYWHERE OR PRESS SPACE TO JUMP
+      </footer>
+    </main>
+
+    <script src="game.js"></script>
+  </body>
+</html>
