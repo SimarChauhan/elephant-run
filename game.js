@@ -127,13 +127,17 @@
     blinking: false,
   };
 
-  // Partner elephant at finish line
+  // Partner elephant at finish line (and running together in endless mode)
   const partner = {
     x: 0,
     y: 0,
     vy: 0,
+    facing: -1,
+    runPhase: 0,
+    squash: 1,
     visible: false,
   };
+  let partnerJumpQueue = [];
 
   let obstacles = [];
   let coins = [];
@@ -211,11 +215,16 @@
 
     if (player.jumpsLeft > 0) {
       const isDouble = player.jumpsLeft === 1 && player.y < -4;
-      player.vy = isDouble ? DOUBLE_JUMP_VEL : JUMP_VEL;
+      const vel = isDouble ? DOUBLE_JUMP_VEL : JUMP_VEL;
+      player.vy = vel;
       player.jumpsLeft--;
       player.squash = 1.18;
       playJump(isDouble);
       spawnParticles(player.x - 10, groundY() + player.y - 4, 6, "#b8b2a6", false);
+
+      if (endless && partner.visible) {
+        partnerJumpQueue.push({ triggerAt: time + 0.11, vel });
+      }
     }
   }
 
@@ -273,11 +282,24 @@
     player.jumpsLeft = 2;
     player.squash = 1;
 
-    partner.visible = false;
+    partnerJumpQueue = [];
+    if (endless) {
+      partner.visible = true;
+      partner.x = Math.max(46, player.x - 52);
+      partner.y = 0;
+      partner.vy = 0;
+      partner.facing = 1;
+      partner.runPhase = 0.8;
+      partner.squash = 1;
+    } else {
+      partner.visible = false;
+      partner.facing = -1;
+    }
+
     hideOverlays();
     resetNoButton();
     bottomHint.textContent = endless
-      ? "ENDLESS MODE · TAP OR SPACE TO JUMP"
+      ? "RUNNING TOGETHER · TAP OR SPACE TO JUMP"
       : "TAP ANYWHERE OR PRESS SPACE TO JUMP";
   }
 
@@ -304,6 +326,8 @@
     partner.x = W + 70;
     partner.y = 0;
     partner.vy = 0;
+    partner.facing = -1;
+    partner.squash = 1;
     finishTimer = 0;
     playWin();
   }
@@ -541,9 +565,16 @@
       drawObstacle(ob);
     }
 
-    // Partner elephant at finish
+    // Partner elephant (at finish or running alongside in endless mode)
     if (partner.visible) {
-      drawElephant(partner.x, gy + partner.y, -1, 0, 1, true);
+      drawElephant(
+        partner.x,
+        gy + partner.y,
+        partner.facing,
+        partner.runPhase,
+        partner.squash,
+        true
+      );
     }
 
     // Player elephant
@@ -624,6 +655,27 @@
         player.vy = 0;
         player.jumpsLeft = 2;
         player.runPhase += dt * (speed * 0.042);
+      }
+
+      // Partner runs & jumps alongside in endless mode
+      if (endless && partner.visible) {
+        partner.x = Math.max(44, player.x - 52);
+        partner.squash += (1 - partner.squash) * Math.min(1, dt * 14);
+        while (partnerJumpQueue.length && time >= partnerJumpQueue[0].triggerAt) {
+          const j = partnerJumpQueue.shift();
+          partner.vy = j.vel;
+          partner.squash = 1.16;
+          spawnParticles(partner.x - 10, groundY() + partner.y - 4, 4, "#e6b8a8", false);
+        }
+        const wasInAir = partner.y < 0;
+        partner.y += partner.vy * dt;
+        partner.vy += GRAVITY * dt;
+        if (partner.y >= 0) {
+          if (wasInAir) partner.squash = 0.88;
+          partner.y = 0;
+          partner.vy = 0;
+          partner.runPhase += dt * (speed * 0.042);
+        }
       }
 
       // Spawn obstacles (stop spawning right before finish line)
