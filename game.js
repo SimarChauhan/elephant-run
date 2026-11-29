@@ -59,11 +59,15 @@
   function playJump(isDouble) {
     beep(isDouble ? 360 : 250, isDouble ? 620 : 460, 0.12, "triangle", 0.08);
   }
-  function playCoin() {
-    beep(660, 990, 0.11, "sine", 0.07);
+  function playCoin(step = 0) {
+    const base = 620 + step * 95;
+    beep(base, base * 1.4, 0.11, "sine", 0.07);
+  }
+  function playStreak() {
+    beep(784, 1046.5, 0.16, "triangle", 0.09);
   }
   function playCrash() {
-    beep(190, 75, 0.22, "sawtooth", 0.07);
+    beep(190, 72, 0.24, "sawtooth", 0.07);
   }
   function playWin() {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
@@ -75,6 +79,18 @@
     muted = !muted;
     muteBtn.textContent = muted ? "SFX OFF" : "SFX ON";
   });
+
+  // ==================== HELPERS ====================
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function lerpRgb(c1, c2, t) {
+    const r = Math.round(lerp(c1[0], c2[0], t));
+    const g = Math.round(lerp(c1[1], c2[1], t));
+    const b = Math.round(lerp(c1[2], c2[2], t));
+    return `rgb(${r}, ${g}, ${b})`;
+  }
 
   // ==================== CANVAS SIZING ====================
   let W = 800;
@@ -96,7 +112,7 @@
   }
 
   // ==================== GAME CONSTANTS & STATE ====================
-  const FINISH_DISTANCE = 5600; // ~16-18 seconds of fun running
+  const FINISH_DISTANCE = 5600;
   const GRAVITY = 1950;
   const JUMP_VEL = -690;
   const DOUBLE_JUMP_VEL = -590;
@@ -105,24 +121,29 @@
   let state = "ready";
   let endless = false;
   let distance = 0;
-  let speed = 330;
+  let speed = 340;
   let score = 0;
   let bestScore = 0;
-  let peanuts = 0;
+  let pickups = 0;
   let time = 0;
   let finishTimer = 0;
   let noDodges = 0;
+  let shakeTimer = 0;
+  let ribbonSnap = 0; // 0 = intact, >0 = snapping animation
+  let ribbonX = 0;
+  let arcIdCounter = 0;
 
   const NO_LABELS = ["No", "Sure?", "Nice try", "Too slow", "Nope", "Okay yes"];
 
   // Player elephant
   const player = {
     x: 110,
-    y: 0, // offset above ground (<= 0)
+    y: 0,
     vy: 0,
     jumpsLeft: 2,
     runPhase: 0,
     squash: 1,
+    trunkLift: 0,
     blinkTimer: 2.5,
     blinking: false,
   };
@@ -135,22 +156,40 @@
     facing: -1,
     runPhase: 0,
     squash: 1,
+    trunkLift: 0,
     visible: false,
   };
   let partnerJumpQueue = [];
 
   let obstacles = [];
   let coins = [];
+  let arcProgress = new Map();
   let particles = [];
+  let floatTexts = [];
+
   let clouds = Array.from({ length: 5 }, (_, i) => ({
     x: i * 220 + 60,
-    y: 45 + (i % 3) * 36,
+    y: 44 + (i % 3) * 34,
     w: 54 + (i % 3) * 20,
     speed: 14 + (i % 3) * 5,
   }));
+
+  let bgBirds = Array.from({ length: 4 }, (_, i) => ({
+    x: i * 260 + 120,
+    y: 62 + (i % 3) * 28,
+    speed: 32 + (i % 2) * 14,
+    phase: i * 1.4,
+  }));
+
+  let trees = Array.from({ length: 7 }, (_, i) => ({
+    x: i * 210 + 40,
+    scale: 0.72 + (i % 3) * 0.24,
+  }));
+
   let hillOffset = 0;
-  let nextObstacleDist = 520;
-  let nextCoinDist = 360;
+  let nextObstacleDist = 480;
+  let nextCoinDist = 320;
+  let dustTimer = 0;
 
   // ==================== SPAWNING ====================
   function spawnParticles(x, y, count, color = "#1c1b18", confetti = false) {
@@ -163,10 +202,10 @@
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd - (confetti ? 150 : 35),
-        size: confetti ? 4 + Math.random() * 5 : 2.5 + Math.random() * 3,
+        size: confetti ? 4 + Math.random() * 5 : 2.2 + Math.random() * 2.8,
         color: confetti ? palette[Math.floor(Math.random() * palette.length)] : color,
         life: 0,
-        maxLife: confetti ? 1.2 + Math.random() * 0.9 : 0.35 + Math.random() * 0.25,
+        maxLife: confetti ? 1.25 + Math.random() * 0.9 : 0.32 + Math.random() * 0.22,
         rot: Math.random() * Math.PI * 2,
         rotSpd: (Math.random() - 0.5) * 9,
         confetti,
@@ -174,25 +213,46 @@
     }
   }
 
+  function spawnFloatText(x, y, text, color = "#1c1b18") {
+    floatTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0,
+      maxLife: 0.75,
+    });
+  }
+
   function spawnObstacle() {
-    const kind = Math.random();
-    if (kind < 0.45) {
-      // Tall slim cactus
+    const r = Math.random();
+    if (r < 0.34) {
       obstacles.push({ x: W + 40, w: 22, h: 46, type: "cactus" });
-    } else if (kind < 0.78) {
-      // Double small cacti
+    } else if (r < 0.58) {
       obstacles.push({ x: W + 40, w: 42, h: 34, type: "double" });
-    } else {
-      // Low rock mound
+    } else if (r < 0.78) {
       obstacles.push({ x: W + 40, w: 36, h: 28, type: "rock" });
+    } else {
+      // Swooping bird — can run right under high ones or jump over low ones
+      const low = Math.random() < 0.45;
+      obstacles.push({
+        x: W + 40,
+        w: 34,
+        h: 18,
+        yOffset: low ? 34 : 66,
+        type: "bird",
+        wingPhase: Math.random() * Math.PI * 2,
+      });
     }
   }
 
   function spawnCoinArc() {
-    const count = 3;
-    const baseY = groundY() - (Math.random() < 0.5 ? 85 : 120);
-    for (let i = 0; i < count; i++) {
+    const id = ++arcIdCounter;
+    arcProgress.set(id, 0);
+    const baseY = groundY() - (Math.random() < 0.5 ? 84 : 118);
+    for (let i = 0; i < 3; i++) {
       coins.push({
+        arcId: id,
         x: W + 40 + i * 36,
         y: baseY - (i === 1 ? 18 : 0),
         r: 9,
@@ -220,7 +280,7 @@
       player.jumpsLeft--;
       player.squash = 1.18;
       playJump(isDouble);
-      spawnParticles(player.x - 10, groundY() + player.y - 4, 6, "#b8b2a6", false);
+      spawnParticles(player.x - 10, groundY() + player.y - 4, 6, "#c2bbb0", false);
 
       if (endless && partner.visible) {
         partnerJumpQueue.push({ triggerAt: time + 0.11, vel });
@@ -268,21 +328,27 @@
     distance = 0;
     speed = 340;
     score = 0;
-    peanuts = 0;
+    pickups = 0;
     obstacles = [];
     coins = [];
+    arcProgress.clear();
     particles = [];
+    floatTexts = [];
     nextObstacleDist = 420;
     nextCoinDist = 280;
     finishTimer = 0;
+    shakeTimer = 0;
+    ribbonSnap = 0;
 
     player.x = Math.min(130, W * 0.22);
     player.y = 0;
     player.vy = 0;
     player.jumpsLeft = 2;
     player.squash = 1;
+    player.trunkLift = 0;
 
     partnerJumpQueue = [];
+    partner.trunkLift = 0;
     if (endless) {
       partner.visible = true;
       partner.x = Math.max(46, player.x - 52);
@@ -305,8 +371,9 @@
 
   function triggerCrash() {
     state = "crashed";
+    shakeTimer = 0.26;
     playCrash();
-    spawnParticles(player.x + 12, groundY() + player.y - 22, 12, "#d95d39", false);
+    spawnParticles(player.x + 12, groundY() + player.y - 22, 14, "#d95d39", false);
     bestScore = Math.max(bestScore, Math.floor(score));
 
     if (endless) {
@@ -322,14 +389,18 @@
     state = "finishing";
     obstacles = [];
     coins = [];
+    ribbonSnap = 0.01;
+    ribbonX = player.x + 16;
     partner.visible = true;
     partner.x = W + 70;
     partner.y = 0;
     partner.vy = 0;
     partner.facing = -1;
     partner.squash = 1;
+    partner.trunkLift = 0;
     finishTimer = 0;
     playWin();
+    spawnParticles(ribbonX, groundY() - 34, 20, "#d95d39", true);
   }
 
   function triggerYes() {
@@ -337,12 +408,12 @@
     playWin();
     askOverlay.classList.add("hidden");
     noBtn.classList.remove("dodging");
-    finalStats.textContent = `Score: ${Math.floor(score)} · ${peanuts} pickups collected`;
+    finalStats.textContent = `Score: ${Math.floor(score)} · ${pickups} pickups`;
     yesOverlay.classList.remove("hidden");
 
     player.vy = -420;
     partner.vy = -420;
-    spawnParticles(W * 0.5, groundY() - 90, 48, "#d95d39", true);
+    spawnParticles(W * 0.5, groundY() - 90, 50, "#d95d39", true);
   }
 
   function handleNoDodge(e) {
@@ -377,7 +448,44 @@
   resetNoButton();
 
   // ==================== DRAWING ====================
-  function drawElephant(x, y, facing = 1, runPhase = 0, squash = 1, accent = false) {
+  function sunsetProgress() {
+    if (state === "finishing" || state === "ask" || state === "celebrate") return 1;
+    if (endless) return 0.5 + 0.5 * Math.sin(distance * 0.0004 - Math.PI * 0.5);
+    return Math.min(1, distance / FINISH_DISTANCE);
+  }
+
+  function drawAcaciaTree(x, gy, s, color) {
+    ctx.save();
+    ctx.translate(x, gy);
+    ctx.scale(s, s);
+    ctx.fillStyle = color;
+    ctx.fillRect(-2.5, -36, 5, 36);
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(-14, -36);
+    ctx.lineTo(-10, -38);
+    ctx.lineTo(0, -29);
+    ctx.lineTo(12, -37);
+    ctx.lineTo(15, -35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, -40, 26, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(-13, -37, 13, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(14, -37, 12, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawElephant(
+    x,
+    y,
+    facing = 1,
+    runPhase = 0,
+    squash = 1,
+    accent = false,
+    trunkLift = 0
+  ) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(facing * (2 - squash), squash);
@@ -386,7 +494,7 @@
     const ear = accent ? "#c24c2a" : "#3a3832";
     const legSwing = Math.sin(runPhase) * 6;
 
-    // Shadow on ground when close
+    // Ground shadow
     ctx.fillStyle = "rgba(28, 27, 24, 0.1)";
     ctx.beginPath();
     ctx.ellipse(0, 0, 26, 4.5, 0, 0, Math.PI * 2);
@@ -431,13 +539,18 @@
     ctx.ellipse(5, -33, 10, 13, -0.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Trunk
+    // Trunk (reaches slightly forward/up when touching trunks at finish!)
     ctx.strokeStyle = body;
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(28, -31);
-    ctx.quadraticCurveTo(39, -29, 36, -39);
+    ctx.quadraticCurveTo(
+      lerp(39, 44, trunkLift),
+      lerp(-29, -36, trunkLift),
+      lerp(36, 41, trunkLift),
+      lerp(-39, -46, trunkLift)
+    );
     ctx.stroke();
 
     // Eye
@@ -471,8 +584,33 @@
       ctx.roundRect(ob.x, gy - ob.h + 10, 7, 5, 2);
       ctx.roundRect(ob.x + 31, gy - ob.h + 14, 8, 5, 2);
       ctx.fill();
+    } else if (ob.type === "bird") {
+      const by = gy - ob.yOffset;
+      const flap = Math.sin(time * 13 + ob.wingPhase) * 9;
+      ctx.save();
+      ctx.translate(ob.x + 17, by);
+      ctx.fillStyle = "#35332d";
+      // Sleek body
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Beak
+      ctx.beginPath();
+      ctx.moveTo(-11, -1);
+      ctx.lineTo(-18, 1);
+      ctx.lineTo(-11, 3);
+      ctx.closePath();
+      ctx.fill();
+      // Flapping wing
+      ctx.strokeStyle = "#35332d";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-3, 0);
+      ctx.quadraticCurveTo(3, -8 - flap, 10, -2 - flap);
+      ctx.stroke();
+      ctx.restore();
     } else {
-      // Geometric rock
       ctx.beginPath();
       ctx.moveTo(ob.x, gy);
       ctx.lineTo(ob.x + 9, gy - ob.h);
@@ -483,15 +621,85 @@
     }
   }
 
+  function drawFinishTape(fx, gy, snap) {
+    // Finish post
+    ctx.strokeStyle = "#1c1b18";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(fx, gy);
+    ctx.lineTo(fx, gy - 68);
+    ctx.stroke();
+
+    // Small top pennant
+    ctx.fillStyle = "#d95d39";
+    ctx.beginPath();
+    ctx.moveTo(fx, gy - 68);
+    ctx.lineTo(fx + 22, gy - 60);
+    ctx.lineTo(fx, gy - 52);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tape ribbon across track
+    ctx.strokeStyle = "#d95d39";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    if (snap <= 0) {
+      ctx.beginPath();
+      ctx.moveTo(fx, gy - 32);
+      ctx.lineTo(fx + 26, gy - 30);
+      ctx.stroke();
+    } else {
+      const s = Math.min(1, snap);
+      ctx.globalAlpha = Math.max(0, 1 - s * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(fx, gy - 32);
+      ctx.quadraticCurveTo(fx + 10, gy - 32 - s * 22, fx + 20 + s * 18, gy - 20 + s * 18);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
   function drawScene() {
     const gy = groundY();
+    const sunT = sunsetProgress();
 
-    // Clean warm paper background
-    ctx.fillStyle = "#fbf9f4";
+    ctx.save();
+    if (shakeTimer > 0) {
+      const mag = shakeTimer * 24;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
+
+    // Subtle sunrise-to-golden-hour sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, gy);
+    skyGrad.addColorStop(0, lerpRgb([251, 249, 244], [244, 214, 194], sunT));
+    skyGrad.addColorStop(1, lerpRgb([246, 242, 233], [250, 232, 212], sunT));
+    ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle drifting clouds
-    ctx.fillStyle = "#ede9df";
+    // Warm sun disc slowly dipping toward horizon
+    const sunX = W * 0.78;
+    const sunY = lerp(H * 0.22, gy - 42, sunT);
+    ctx.fillStyle = lerpRgb([242, 224, 192], [238, 162, 124], sunT);
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Distant ambient V-birds
+    ctx.strokeStyle = "rgba(80, 72, 64, 0.35)";
+    ctx.lineWidth = 1.4;
+    for (const b of bgBirds) {
+      const w = Math.sin(time * 6 + b.phase) * 3;
+      ctx.beginPath();
+      ctx.moveTo(b.x - 6, b.y + w);
+      ctx.quadraticCurveTo(b.x - 2, b.y - 3, b.x, b.y);
+      ctx.quadraticCurveTo(b.x + 2, b.y - 3, b.x + 6, b.y + w);
+      ctx.stroke();
+    }
+
+    // Drifting clouds
+    ctx.fillStyle = lerpRgb([237, 233, 223], [247, 226, 212], sunT);
     for (const c of clouds) {
       ctx.beginPath();
       ctx.roundRect(c.x, c.y, c.w, 12, 6);
@@ -499,17 +707,30 @@
       ctx.fill();
     }
 
-    // Minimalist parallax distant hills
-    ctx.fillStyle = "#f0ece2";
+    // Parallax distant hills
+    ctx.fillStyle = lerpRgb([238, 234, 224], [234, 212, 198], sunT);
     ctx.beginPath();
     ctx.moveTo(0, gy);
     for (let x = 0; x <= W + 80; x += 80) {
-      const h = 22 + Math.sin((x + hillOffset) * 0.008) * 16 + Math.cos((x + hillOffset) * 0.017) * 8;
+      const h =
+        22 +
+        Math.sin((x + hillOffset) * 0.008) * 16 +
+        Math.cos((x + hillOffset) * 0.017) * 8;
       ctx.lineTo(x, gy - h);
     }
     ctx.lineTo(W, gy);
     ctx.closePath();
     ctx.fill();
+
+    // Parallax distant acacia trees
+    const treeCol = lerpRgb([214, 209, 198], [208, 180, 168], sunT);
+    for (const t of trees) {
+      drawAcaciaTree(t.x, gy - 2, t.scale, treeCol);
+    }
+
+    // Ground fill below horizon
+    ctx.fillStyle = "#fbf9f4";
+    ctx.fillRect(0, gy, W, H - gy);
 
     // Horizon line
     ctx.strokeStyle = "#d4cec2";
@@ -519,34 +740,22 @@
     ctx.lineTo(W, gy);
     ctx.stroke();
 
-    // Little moving ground pebbles
+    // Moving ground pebbles
     ctx.fillStyle = "#d4cec2";
     for (let i = 0; i < 14; i++) {
-      const px = ((i * 97 - distance * 0.9) % (W + 40) + (W + 40)) % (W + 40) - 20;
+      const px = (((i * 97 - distance * 0.9) % (W + 40)) + (W + 40)) % (W + 40) - 20;
       const py = gy + 8 + (i % 3) * 7;
       ctx.fillRect(px, py, 6 + (i % 3) * 3, 2);
     }
 
-    // Finish flag approaching in final stretch
+    // Finish tape approaching or snapping
     if (!endless && state === "running" && FINISH_DISTANCE - distance < W) {
-      const flagX = player.x + (FINISH_DISTANCE - distance);
-      ctx.strokeStyle = "#1c1b18";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(flagX, gy);
-      ctx.lineTo(flagX, gy - 66);
-      ctx.stroke();
-
-      ctx.fillStyle = "#d95d39";
-      ctx.beginPath();
-      ctx.moveTo(flagX, gy - 66);
-      ctx.lineTo(flagX + 26, gy - 56);
-      ctx.lineTo(flagX, gy - 46);
-      ctx.closePath();
-      ctx.fill();
+      drawFinishTape(player.x + (FINISH_DISTANCE - distance), gy, 0);
+    } else if (ribbonSnap > 0 && ribbonSnap < 1.3) {
+      drawFinishTape(ribbonX, gy, ribbonSnap);
     }
 
-    // Collectibles (warm golden rings/dots)
+    // Collectibles
     for (const c of coins) {
       if (c.collected) continue;
       const bob = Math.sin(time * 5 + c.x * 0.05) * 3;
@@ -565,7 +774,7 @@
       drawObstacle(ob);
     }
 
-    // Partner elephant (at finish or running alongside in endless mode)
+    // Partner elephant
     if (partner.visible) {
       drawElephant(
         partner.x,
@@ -573,12 +782,21 @@
         partner.facing,
         partner.runPhase,
         partner.squash,
-        true
+        true,
+        partner.trunkLift
       );
     }
 
     // Player elephant
-    drawElephant(player.x, gy + player.y, 1, player.runPhase, player.squash, false);
+    drawElephant(
+      player.x,
+      gy + player.y,
+      1,
+      player.runPhase,
+      player.squash,
+      false,
+      player.trunkLift
+    );
 
     // Particles
     for (const p of particles) {
@@ -597,26 +815,42 @@
       }
       ctx.restore();
     }
+
+    // Floating score popups (+25, +50 STREAK)
+    ctx.font = "700 13px 'Space Mono', monospace";
+    ctx.textAlign = "center";
+    for (const ft of floatTexts) {
+      const alpha = Math.max(0, 1 - ft.life / ft.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
   }
 
   // ==================== UPDATE LOOP ====================
   function update(dt) {
     time += dt;
+    shakeTimer = Math.max(0, shakeTimer - dt);
 
-    // Blink timer
     player.blinkTimer -= dt;
     if (player.blinkTimer <= 0) {
       player.blinking = !player.blinking;
       player.blinkTimer = player.blinking ? 0.11 : 2.4 + Math.random() * 2.2;
     }
 
-    // Clouds drift
     for (const c of clouds) {
       c.x -= c.speed * dt;
       if (c.x + c.w < -10) c.x = W + 20;
     }
 
-    // Update particles
+    for (const b of bgBirds) {
+      b.x -= b.speed * dt;
+      if (b.x < -20) b.x = W + 30 + Math.random() * 120;
+    }
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life += dt;
@@ -627,7 +861,13 @@
       if (p.life >= p.maxLife) particles.splice(i, 1);
     }
 
-    // Squash recovery
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+      const ft = floatTexts[i];
+      ft.life += dt;
+      ft.y -= 38 * dt;
+      if (ft.life >= ft.maxLife) floatTexts.splice(i, 1);
+    }
+
     player.squash += (1 - player.squash) * Math.min(1, dt * 14);
 
     if (state === "ready") {
@@ -637,24 +877,36 @@
     }
 
     if (state === "running") {
-      // Smoothly ramp speed for fun pacing
       speed = Math.min(540, 340 + distance * 0.022);
       const dx = speed * dt;
       distance += dx;
-      hillOffset += dx * 0.25;
+      hillOffset += dx * 0.22;
       score += dx * 0.05;
 
+      for (const t of trees) {
+        t.x -= dx * 0.35;
+        if (t.x < -60) t.x = W + 80 + Math.random() * 120;
+      }
+
       // Player physics
+      const wasInAir = player.y < 0;
       player.y += player.vy * dt;
       player.vy += GRAVITY * dt;
       if (player.y >= 0) {
-        if (player.jumpsLeft < 2) {
-          player.squash = 0.86;
+        if (wasInAir) {
+          player.squash = 0.85;
+          spawnParticles(player.x - 4, groundY() - 2, 5, "#cbc4b6", false);
         }
         player.y = 0;
         player.vy = 0;
         player.jumpsLeft = 2;
         player.runPhase += dt * (speed * 0.042);
+
+        dustTimer -= dt;
+        if (dustTimer <= 0) {
+          spawnParticles(player.x - 16, groundY() - 2, 1, "#d4cec2", false);
+          dustTimer = 0.14;
+        }
       }
 
       // Partner runs & jumps alongside in endless mode
@@ -667,22 +919,22 @@
           partner.squash = 1.16;
           spawnParticles(partner.x - 10, groundY() + partner.y - 4, 4, "#e6b8a8", false);
         }
-        const wasInAir = partner.y < 0;
+        const pInAir = partner.y < 0;
         partner.y += partner.vy * dt;
         partner.vy += GRAVITY * dt;
         if (partner.y >= 0) {
-          if (wasInAir) partner.squash = 0.88;
+          if (pInAir) partner.squash = 0.88;
           partner.y = 0;
           partner.vy = 0;
           partner.runPhase += dt * (speed * 0.042);
         }
       }
 
-      // Spawn obstacles (stop spawning right before finish line)
+      // Spawns
       const allowSpawns = endless || FINISH_DISTANCE - distance > 560;
       if (allowSpawns && distance >= nextObstacleDist) {
         spawnObstacle();
-        const gap = Math.max(250, 440 - distance * 0.018) + Math.random() * 190;
+        const gap = Math.max(255, 440 - distance * 0.018) + Math.random() * 185;
         nextObstacleDist = distance + gap;
       }
 
@@ -691,7 +943,7 @@
         nextCoinDist = distance + 460 + Math.random() * 280;
       }
 
-      // Move & collide obstacles (generous fair hitbox!)
+      // Obstacle movement & collisions
       const gy = groundY();
       const px1 = player.x - 16;
       const px2 = player.x + 20;
@@ -700,16 +952,25 @@
 
       for (let i = obstacles.length - 1; i >= 0; i--) {
         const ob = obstacles[i];
-        ob.x -= dx;
-        if (ob.x + ob.w < -30) {
+        ob.x -= ob.type === "bird" ? dx * 1.18 : dx;
+        if (ob.x + ob.w < -40) {
           obstacles.splice(i, 1);
           continue;
         }
 
-        const ox1 = ob.x + 4;
-        const ox2 = ob.x + ob.w - 4;
-        const oy1 = gy - ob.h + 6;
-        const oy2 = gy;
+        let ox1, ox2, oy1, oy2;
+        if (ob.type === "bird") {
+          const by = gy - ob.yOffset;
+          ox1 = ob.x + 4;
+          ox2 = ob.x + ob.w - 4;
+          oy1 = by - 7;
+          oy2 = by + 7;
+        } else {
+          ox1 = ob.x + 4;
+          ox2 = ob.x + ob.w - 4;
+          oy1 = gy - ob.h + 6;
+          oy2 = gy;
+        }
 
         if (px2 > ox1 && px1 < ox2 && py2 > oy1 && py1 < oy2) {
           triggerCrash();
@@ -717,7 +978,7 @@
         }
       }
 
-      // Move & collect coins
+      // Coin movement & collection with arc streak bonus
       for (let i = coins.length - 1; i >= 0; i--) {
         const c = coins[i];
         c.x -= dx;
@@ -729,15 +990,26 @@
           const d = Math.hypot(c.x - (player.x + 6), c.y - (gy + player.y - 24));
           if (d < 34) {
             c.collected = true;
-            peanuts++;
-            score += 25;
-            playCoin();
-            spawnParticles(c.x, c.y, 7, "#e9b44c", false);
+            pickups++;
+            const count = (arcProgress.get(c.arcId) || 0) + 1;
+            arcProgress.set(c.arcId, count);
+
+            if (count === 3) {
+              score += 75;
+              playStreak();
+              spawnParticles(c.x, c.y, 12, "#d95d39", true);
+              spawnFloatText(c.x, c.y - 12, "+75 STREAK", "#d95d39");
+            } else {
+              score += 25;
+              playCoin(count - 1);
+              spawnParticles(c.x, c.y, 6, "#e9b44c", false);
+              spawnFloatText(c.x, c.y - 10, "+25", "#8a6820");
+            }
           }
         }
       }
 
-      // HUD updates
+      // HUD
       scoreVal.textContent = String(Math.floor(score)).padStart(3, "0");
       if (endless) {
         progressFill.style.width = "100%";
@@ -754,20 +1026,25 @@
     }
 
     if (state === "finishing") {
-      // Land player cleanly and glide both elephants toward center
+      ribbonSnap += dt * 1.6;
       if (player.y < 0) {
-        player.y = Math.min(0, player.y + 500 * dt);
+        player.y = Math.min(0, player.y + 420 * dt);
       }
-      const target1 = W * 0.5 - 42;
-      const target2 = W * 0.5 + 42;
-      player.x += (target1 - player.x) * Math.min(1, dt * 4);
-      partner.x += (target2 - partner.x) * Math.min(1, dt * 4);
-      player.runPhase += dt * 8;
+      const target1 = W * 0.5 - 40;
+      const target2 = W * 0.5 + 40;
+      player.x += (target1 - player.x) * Math.min(1, dt * 3.4);
+      partner.x += (target2 - partner.x) * Math.min(1, dt * 3.4);
+      player.runPhase += dt * 6;
+
+      if (Math.abs(player.x - target1) < 10) {
+        player.trunkLift = Math.min(1, player.trunkLift + dt * 3);
+        partner.trunkLift = Math.min(1, partner.trunkLift + dt * 3);
+      }
 
       finishTimer += dt;
-      if (finishTimer > 1.05) {
+      if (finishTimer > 1.35) {
         state = "ask";
-        spawnParticles(W * 0.5, groundY() - 55, 24, "#d95d39", true);
+        spawnParticles(W * 0.5, groundY() - 56, 26, "#d95d39", true);
         askOverlay.classList.remove("hidden");
       }
       return;
